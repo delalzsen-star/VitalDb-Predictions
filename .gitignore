@@ -1,0 +1,19 @@
+# Downloaded VitalDB tables and caches
+data/
+bp_features.csv
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+.venv/
+venv/
+
+# Streamlit secrets
+.streamlit/secrets.toml
+
+# Editors and systems
+.DS_Store
+.vscode/
+.idea/

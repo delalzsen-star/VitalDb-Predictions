@@ -1,0 +1,6 @@
+-r requirements.txt
+matplotlib
+seaborn
+scipy
+vitaldb
+pytest
