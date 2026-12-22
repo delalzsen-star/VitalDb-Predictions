@@ -7,6 +7,7 @@ import streamlit as st
 from vitaldb_risk.app_model import MODEL_FILE, build_bundle_from_tables, load_bundle, predict_risks, save_bundle
 from vitaldb_risk.bedside import items_from_inputs, score_group_label
 from vitaldb_risk.data import load_tables
+from vitaldb_risk.features import OUT_COMBO, OUT_DEATH
 from vitaldb_risk.stats import risk_level
 
 HERE = Path(__file__).resolve().parent
@@ -45,6 +46,11 @@ except Exception as err:                                  # e.g. VitalDB can't b
              "`notebooks/02_risk_model.ipynb` and upload `surgery_risk_model.joblib` and `requirements.txt` "
              "to the repository.")
     st.stop()
+
+
+RATE_KEY = {OUT_DEATH: "death_rate", OUT_COMBO: "combo_rate"}
+weak_outcomes = {name for name, t in bundle["test_results"].items()
+                 if "clearly better" not in t["verdict"] and name in RATE_KEY}
 
 
 def options(col):
@@ -95,37 +101,52 @@ if submitted:
               "intraop_ebl": ebl, "any_transfusion": int(transfusion)}
     risks = predict_risks(bundle, inputs)
 
-    st.subheader("Estimated risk")
-    for box, (name, p) in zip(st.columns(len(risks)), risks.items()):
-        base = bundle["base_rate"][name]
-        cut_elevated, cut_high = bundle["risk_cutoffs"][name]
-        tier = risk_level(p, cut_elevated, cut_high, base)
-        box.metric(bundle["labels"][name], f"{p:.1%}")
-        box.caption(f"{tier} risk: {p / base:.1f}x the average patient ({base:.1%})")
-        if "clearly better" not in bundle["test_results"][name]["verdict"]:
-            box.caption("⚠️ In testing, this estimate was no better than the ASA score alone, so treat it as rough.")
-
-    # Bedside score: the 11-item checklist
+    # Bedside score: the points checklist
     items = items_from_inputs(age, asa, emergency, approach, alb=alb, hb=hb, cr=cr, na=na, plt=plt_count)
     ticked = {k: bundle["points"].get(k, 0) for k, on in items.items() if on and bundle["points"].get(k, 0) > 0}
     total = sum(ticked.values())
+    score_label = score_group_label(total)
+    group = bundle["score_table"].get(score_label)
+
+    st.subheader("Estimated risk")
+    for box, name in zip(st.columns(len(risks)), risks):
+        base = bundle["base_rate"][name]
+        use_bedside = name in weak_outcomes and group is not None
+        if use_bedside:              # the AI model didn't beat ASA here, so show what really happened instead
+            p = group[RATE_KEY[name]]
+            tier = risk_level(p, base, 2 * base, base)
+        else:
+            p = risks[name]
+            tier = risk_level(p, *bundle["risk_cutoffs"][name], base)
+        box.metric(bundle["labels"][name], f"{p:.1%}")
+        box.caption(f"{tier} risk: {p / base:.1f}x the average patient ({base:.1%})")
+        if use_bedside:
+            box.caption(f"From the bedside score: the share of the {group['patients']:,} past patients with a "
+                        f"score of {score_label} who had this outcome.")
+        elif name in weak_outcomes:
+            box.caption("⚠️ In testing, this estimate was no better than the ASA score alone, so treat it as rough.")
+        else:
+            box.caption("From the AI model.")
+
     st.subheader(f"Bedside score: {total} point{'' if total == 1 else 's'}")
     st.write(", ".join(f"{k} (+{v})" for k, v in ticked.items()) if ticked else "No checklist items apply.")
-    group = bundle["score_table"].get(score_group_label(total))
     if group:
         st.caption(f"In the data, {group['death_rate']:.1%} of the {group['patients']:,} patients with a score of "
-                   f"{score_group_label(total)} died in the hospital, and {group['combo_rate']:.1%} died or stayed "
+                   f"{score_label} died in the hospital, and {group['combo_rate']:.1%} died or stayed "
                    f"{bundle['long_stay_days']}+ days.")
 
 with st.expander("About this model"):
     st.markdown(f"- Trained on **{bundle['n_cases']:,} surgeries** from the public VitalDB dataset "
                 "(Seoul National University Hospital).")
     for name, t in bundle["test_results"].items():
-        st.markdown(f"- **{bundle['labels'][name]}:** AUROC {t['auroc']:.2f} when tested on patients the "
-                    f"model never saw, vs. {t['asa_auroc']:.2f} for the ASA score alone. {t['verdict']}.")
+        st.markdown(f"- **{bundle['labels'][name]}:** the AI model scored AUROC {t['auroc']:.2f} when tested on "
+                    f"patients it never saw, vs. {t['asa_auroc']:.2f} for the ASA score alone. {t['verdict']}."
+                    + (" So for this outcome the app shows the real rate among past patients with the same "
+                       "bedside score instead." if name in weak_outcomes else ""))
     st.markdown("- AUROC is the chance the model gives a higher risk to a patient who had the outcome than to "
                 "one who didn't (0.5 = coin flip, 1.0 = perfect).")
     st.markdown("- **High** risk means among the riskiest 5% of patients in the data and at least twice the "
-                "average risk; **Elevated** means among the riskiest 20% and above the average.")
+                "average risk; **Elevated** means among the riskiest 20% and above the average. For estimates "
+                "from the bedside score, High means at least twice the average and Elevated above the average.")
     st.markdown("- This app uses a simpler 15-input version of the project's model, so its scores differ "
                 "slightly from the full model's. Blank lab values are allowed. Adults only.")

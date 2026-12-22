@@ -30,8 +30,8 @@ def run_examples(at):
     assert not at.exception, at.exception
     second = {m.label: m.value for m in at.metric}
     bedside = [s.value for s in at.subheader if s.value.startswith("Bedside")][0]
-    warnings = [c.value for c in at.caption if c.value.startswith("⚠️")]
-    return first, second, bedside, warnings
+    sources = [c.value for c in at.caption if c.value.startswith(("From the", "⚠️"))]
+    return first, second, bedside, sources
 
 
 def to_float(pct):
@@ -46,13 +46,17 @@ def test_app_with_saved_model(tmp_path, monkeypatch):
     monkeypatch.setenv("SURGERY_RISK_MODEL", str(model))
     st.cache_resource.clear()
 
-    first, second, bedside, warnings = run_examples(AppTest.from_file(APP, default_timeout=120))
+    first, second, bedside, sources = run_examples(AppTest.from_file(APP, default_timeout=120))
     assert len(first) == 2 and all(0 <= to_float(v) <= 100 for v in first.values())
-    for label in first:                                           # the sicker patient gets a higher risk
-        assert to_float(second[label]) > to_float(first[label])
+    for label, source in zip(first, sources):                     # the AI model gives the sicker patient a higher risk
+        if source == "From the AI model.":                        # (bedside rates in fake data mean nothing)
+            assert to_float(second[label]) > to_float(first[label])
     assert bedside.startswith("Bedside score:") and not bedside.startswith("Bedside score: 0 ")
+    # Each estimate says where it comes from; an AI estimate that didn't beat ASA is replaced by the bedside rate
     weak = [n for n, t in bundle["test_results"].items() if "clearly better" not in t["verdict"]]
-    assert len(warnings) == len(weak)                             # a warning under each estimate that didn't beat ASA
+    assert len(sources) == len(first)
+    assert sum(s.startswith("From the bedside score") for s in sources) == len(weak)
+    assert not any(s.startswith("⚠️") for s in sources)
 
 
 def test_app_builds_model_when_missing(tmp_path, monkeypatch):
@@ -80,3 +84,23 @@ def test_app_explains_when_no_model_can_be_made(tmp_path, monkeypatch):
     assert not at.exception, at.exception
     assert at.error and "surgery_risk_model.joblib" in at.error[0].value
     assert not at.button                                          # the form isn't shown
+
+
+def test_weak_death_estimate_matches_bedside_rate(tmp_path, monkeypatch):
+    """When the AI death model didn't beat ASA, the death number must equal the bedside group's real death rate."""
+    import joblib
+    df_cases, df_labs, _ = make_fake_tables(N=1500)
+    bundle = build_bundle_from_tables(df_cases, df_labs, log=None)
+    death = next(iter(bundle["test_results"]))
+    bundle["test_results"][death]["verdict"] = "No clear difference (95% range includes 0)"   # force the weak case
+    model = tmp_path / "surgery_risk_model.joblib"
+    joblib.dump(bundle, model)
+    monkeypatch.setenv("SURGERY_RISK_MODEL", str(model))
+    st.cache_resource.clear()
+
+    at = AppTest.from_file(APP, default_timeout=120).run()
+    at.button[0].click().run()
+    assert not at.exception, at.exception
+    shown = {m.label: m.value for m in at.metric}[bundle["labels"][death]]
+    line = [c.value for c in at.caption if c.value.startswith("In the data")][0]
+    assert line.split()[3] == shown                               # "In the data, X% of ..." -> X%

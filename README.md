@@ -96,7 +96,7 @@ AUROC (0.5 = coin flip, 1.0 = perfect), with 95% confidence intervals:
 - **The leaks were real:** with the same model and test, Version 1 scored 0.720 for death (0.707 without `icu_days`) vs. 0.679 for the fixed Version 2.
 - **New departments:** for death or long stay, the AI scored 0.79–0.95 on a department it never saw in training, vs. 0.45–0.71 for ASA.
 - **Low blood pressure during surgery** (tested on 1,500 cases) did not improve the predictions.
-- **The web app's 15-input model:** 0.88 vs. ASA's 0.70 for death or long stay (clearly better), but 0.66 vs. 0.69 for death (no clear difference), so the app warns that its death estimate is rough.
+- **The web app's 15-input model:** 0.88 vs. ASA's 0.70 for death or long stay (clearly better), but 0.66 vs. 0.69 for death (no clear difference). So for death the app shows the real death rate among past patients with the same bedside score, the project's best death predictor.
 
 **Where it falls short:** predicting death is weak for planned surgeries (AUROC 0.54, 95% CI 0.41–0.69) and for patients under 65 (0.66), and strong for emergencies (0.83) and patients 65 and older (0.84). For death or long stay, every subgroup scored between 0.80 and 0.99.
 
@@ -124,7 +124,7 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-The app asks for 15 facts about a patient and shows both risks, a risk level, and the bedside score. It uses the trained `surgery_risk_model.joblib` in this repository. If that file is missing, or was made with a different scikit-learn version, the app downloads VitalDB and trains its model on first start (about 1–3 minutes), then reuses it.
+The app asks for 15 facts about a patient and shows both risks, a risk level, and the bedside score. Death or long stay comes from the AI model; death comes from the bedside score's real death rates, because the app's AI model for death didn't beat ASA in testing. It uses the trained `surgery_risk_model.joblib` in this repository. If that file is missing, or was made with a different scikit-learn version, the app downloads VitalDB and trains its model on first start (about 1–3 minutes), then reuses it.
 
 **Putting it online (Streamlit Community Cloud):** sign in at [share.streamlit.io](https://share.streamlit.io) with GitHub, choose **Create app**, pick this repository, branch `main`, main file `app.py`, choose **Python 3.13** under **Advanced settings** (the version the model was trained with), and deploy. If you retrain, upload the new `surgery_risk_model.joblib` and the `requirements.txt` that Step 11 wrote together, and pick the Python version Step 11 printed.
 
