@@ -30,7 +30,7 @@ def run_examples(at):
     assert not at.exception, at.exception
     second = {m.label: m.value for m in at.metric}
     bedside = [s.value for s in at.subheader if s.value.startswith("Bedside")][0]
-    sources = [c.value for c in at.caption if c.value.startswith(("From the", "⚠️"))]
+    sources = [c.value for c in at.caption if c.value.startswith("From the")]
     return first, second, bedside, sources
 
 
@@ -47,16 +47,14 @@ def test_app_with_saved_model(tmp_path, monkeypatch):
     st.cache_resource.clear()
 
     first, second, bedside, sources = run_examples(AppTest.from_file(APP, default_timeout=120))
-    assert len(first) == 2 and all(0 <= to_float(v) <= 100 for v in first.values())
+    weak = [n for n, t in bundle["test_results"].items() if "clearly better" not in t["verdict"]]
+    assert len(first) == 2 - len(weak) and all(0 <= to_float(v) <= 100 for v in first.values())
     for label, source in zip(first, sources):                     # the AI model gives the sicker patient a higher risk
         if source == "From the AI model.":                        # (bedside rates in fake data mean nothing)
             assert to_float(second[label]) > to_float(first[label])
     assert bedside.startswith("Bedside score:") and not bedside.startswith("Bedside score: 0 ")
-    # Each estimate says where it comes from; an AI estimate that didn't beat ASA is replaced by the bedside rate
-    weak = [n for n, t in bundle["test_results"].items() if "clearly better" not in t["verdict"]]
-    assert len(sources) == len(first)
-    assert sum(s.startswith("From the bedside score") for s in sources) == len(weak)
-    assert not any(s.startswith("⚠️") for s in sources)
+    # Each personal estimate says it comes from the AI model; an outcome whose model didn't beat ASA gets none
+    assert len(sources) == len(first) and all(s == "From the AI model." for s in sources)
 
 
 def test_app_builds_model_when_missing(tmp_path, monkeypatch):
@@ -67,8 +65,7 @@ def test_app_builds_model_when_missing(tmp_path, monkeypatch):
     monkeypatch.setenv("VITALDB_DATA_DIR", str(data_dir))
     st.cache_resource.clear()
 
-    first, _, _, _ = run_examples(AppTest.from_file(APP, default_timeout=300))
-    assert len(first) == 2
+    run_examples(AppTest.from_file(APP, default_timeout=300))
     assert model.exists()                                         # saved, so the next start is fast
 
 
@@ -86,21 +83,28 @@ def test_app_explains_when_no_model_can_be_made(tmp_path, monkeypatch):
     assert not at.button                                          # the form isn't shown
 
 
-def test_weak_death_estimate_matches_bedside_rate(tmp_path, monkeypatch):
-    """When the AI death model didn't beat ASA, the death number must equal the bedside group's real death rate."""
+def test_weak_outcome_shows_group_rates_not_a_personal_estimate(tmp_path, monkeypatch):
+    """When the AI death model didn't beat ASA, no death estimate is shown next to the other estimate (which could
+    contradict it); the bedside group's death and death-or-long-stay rates are shown together instead."""
     import joblib
     df_cases, df_labs, _ = make_fake_tables(N=1500)
     bundle = build_bundle_from_tables(df_cases, df_labs, log=None)
-    death = next(iter(bundle["test_results"]))
+    death, combo = list(bundle["test_results"])
     bundle["test_results"][death]["verdict"] = "No clear difference (95% range includes 0)"   # force the weak case
+    bundle["test_results"][combo]["verdict"] = "The app model is clearly better than ASA"
     model = tmp_path / "surgery_risk_model.joblib"
     joblib.dump(bundle, model)
     monkeypatch.setenv("SURGERY_RISK_MODEL", str(model))
     st.cache_resource.clear()
 
     at = AppTest.from_file(APP, default_timeout=120).run()
-    at.button[0].click().run()
+    at.button[0].click().run()                                    # default patient, all labs blank
     assert not at.exception, at.exception
-    shown = {m.label: m.value for m in at.metric}[bundle["labels"][death]]
-    line = [c.value for c in at.caption if c.value.startswith("In the data")][0]
-    assert line.split()[3] == shown                               # "In the data, X% of ..." -> X%
+    assert [m.label for m in at.metric] == [f"Death or {bundle['long_stay_days']}+ days in hospital after surgery"]
+    captions = [c.value for c in at.caption]
+    assert any(c.startswith("No personal estimate for death") for c in captions)
+    group = [c for c in captions if c.startswith("Past patients with a score of")][0]
+    assert "died in the hospital" in group and "after surgery" in group
+    assert "score of 0 to 2" in group or "score of 3 to 4" in group or "score of 5+" in group
+    blank = [c for c in captions if c.startswith("⚠️")]
+    assert blank and "5 lab results left blank" in blank[0]       # blank labs are flagged, not silently normal
