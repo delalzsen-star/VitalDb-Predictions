@@ -101,6 +101,8 @@ if submitted:
         tier = "High" if p >= cut_high else "Elevated" if p >= cut_elevated else "Low"
         box.metric(bundle["labels"][name], f"{p:.1%}")
         box.caption(f"{tier} risk: {p / base:.1f}x the average patient ({base:.1%})")
+        if "clearly better" not in bundle["test_results"][name]["verdict"]:
+            box.caption("⚠️ In testing, this estimate was no better than the ASA score alone, so treat it as rough.")
 
     # Bedside score: the 11-item checklist
     items = items_from_inputs(age, asa, emergency, approach, alb=alb, hb=hb, cr=cr, na=na, plt=plt_count)

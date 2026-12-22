@@ -17,6 +17,7 @@ ITEM_NAMES = [
     "Open surgery (not keyhole)", "Low albumin (<3.5 g/dL)", "Anemia (hemoglobin <10 g/dL)",
     "Kidney problem (creatinine >=1.5 mg/dL)", "Low sodium (<135 mmol/L)", "Low platelets (<150 x1000/uL)",
 ]
+NESTED_BANDS = [("Age 65-74", "Age 75 or older"), ("ASA 3", "ASA 4 or higher")]   # (lower band, higher band)
 
 
 def checklist(data):
@@ -48,11 +49,23 @@ def items_from_inputs(age, asa, emergency, approach, alb=None, hb=None, cr=None,
 
 
 def derive_points(B, y_combo, rows=None, point_size=POINT_SIZE):
-    """Points per item, learned from the rows given (all rows by default) where the outcome is known."""
+    """Points per item, learned from the rows given (all rows by default) where the outcome is known.
+
+    Age and ASA are learned as steps ("65 or older", then "75 or older" adds more), so the higher band
+    always gets at least as many points as the lower one. Learned separately, older patients could get
+    fewer points, because they usually tick other items (such as ASA) that already carry the risk.
+    """
     rows = np.arange(len(B)) if rows is None else np.asarray(rows)
     known = rows[~np.isnan(y_combo[rows])]
-    lr = LogisticRegression(C=1.0, max_iter=2000).fit(B.iloc[known], y_combo[known].astype(int))
-    return pd.Series(np.clip(np.round(lr.coef_[0] / point_size), 0, None).astype(int), index=B.columns)
+    steps = B.copy()
+    for lower, higher in NESTED_BANDS:
+        steps[lower] = B[lower] | B[higher]                  # "this band or worse"
+    lr = LogisticRegression(C=1.0, max_iter=2000).fit(steps.iloc[known], y_combo[known].astype(int))
+    step_points = pd.Series(np.clip(np.round(lr.coef_[0] / point_size), 0, None).astype(int), index=B.columns)
+    points = step_points.copy()
+    for lower, higher in NESTED_BANDS:
+        points[higher] = step_points[lower] + step_points[higher]
+    return points
 
 
 def cross_validated_probs(B, outcomes, combo_key, groups, stratify_on, n_splits=5, seed=SEED):

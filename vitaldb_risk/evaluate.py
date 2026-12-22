@@ -4,6 +4,7 @@ import pandas as pd
 from pandas.api.types import is_numeric_dtype
 from sklearn.inspection import permutation_importance
 from sklearn.metrics import average_precision_score, roc_auc_score
+from sklearn.model_selection import StratifiedGroupKFold
 
 from .bedside import checklist, cross_validated_probs, derive_points, score_table
 from .features import OUT_COMBO, OUT_DEATH, make_X, version1_table
@@ -124,12 +125,46 @@ def flagging_rules(ds, res, models=AI_MODELS):
     return flags, flag_sets, cm_table, n_asa3
 
 
-def feature_importance(ds, res, n_repeats=3):
-    """Step 8: how much the AUROC drops when each feature is shuffled in held-out patients (death outcome).
+def borrow_strength(ds, res, models=("Random forest", "Gradient boosting"), n_splits=5, seed=SEED):
+    """Step 4b: train on the common outcome (death or long stay), then judge on death.
+
+    Only about 60 patients died, which is little to learn from; the bedside score learned from about 690
+    death-or-long-stay events and ranked deaths best. This tests whether the AI can use the same trick.
+    Same test as Step 3: the same patient-grouped folds, so every patient is scored by a model that never saw them.
+    The scores rank patients; they are chances of death OR a long stay, not chances of death.
+    """
+    R = res[OUT_DEATH]
+    y_death, m = R["y"], R["mask"]
+    y_combo = ds.outcomes[OUT_COMBO][m]
+    X, groups = ds.X_end.loc[m], ds.groups[m]
+    cv = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=seed)
+    R.setdefault("borrowed", {})
+    rows = []
+    for name in models:
+        risk = np.zeros(len(y_death))
+        for tr, te in cv.split(X, y_death, groups):
+            tr = tr[~np.isnan(y_combo[tr])]                 # a few patients' stay length is unknown
+            model = make_pipeline(X, name, seed).fit(X.iloc[tr], y_combo[tr].astype(int))
+            risk[te] = model.predict_proba(X.iloc[te])[:, 1]
+        R["borrowed"][name] = risk
+        row = {k: v for k, v in summarize(f"{name}, trained on death or long stay", y_death, risk).items()
+               if k != "Brier"}
+        d, lo, hi = compare_auroc(y_death, risk, R["risks"][ASA])
+        row["vs ASA"] = f"{d:+.3f} ({lo:+.3f} to {hi:+.3f})"
+        row["Verdict vs ASA"] = verdict(lo, hi, "This model", "ASA")
+        if name in R["risks"]:
+            d, lo, hi = compare_auroc(y_death, risk, R["risks"][name])
+            row["vs same model trained on death"] = f"{d:+.3f} ({lo:+.3f} to {hi:+.3f})"
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def feature_importance(ds, res, outcome=OUT_DEATH, n_repeats=3):
+    """Step 8: how much the AUROC drops when each feature is shuffled in held-out patients.
 
     The SVM is far too slow to shuffle-test, so if it won, the next-best model is used. Returns (table, model name).
     """
-    R = res[OUT_DEATH]
+    R = res[outcome]
     model_name = R["best"]
     if model_name == "SVM":
         model_name = max([m for m in R["fitted"] if m != "SVM"], key=lambda k: roc_auc_score(R["y"], R["risks"][k]))

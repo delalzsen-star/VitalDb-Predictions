@@ -30,7 +30,8 @@ def run_examples(at):
     assert not at.exception, at.exception
     second = {m.label: m.value for m in at.metric}
     bedside = [s.value for s in at.subheader if s.value.startswith("Bedside")][0]
-    return first, second, bedside
+    warnings = [c.value for c in at.caption if c.value.startswith("⚠️")]
+    return first, second, bedside, warnings
 
 
 def to_float(pct):
@@ -40,15 +41,18 @@ def to_float(pct):
 def test_app_with_saved_model(tmp_path, monkeypatch):
     df_cases, df_labs, _ = make_fake_tables(N=1500)
     model = tmp_path / "surgery_risk_model.joblib"
-    save_bundle(build_bundle_from_tables(df_cases, df_labs, log=None), model)
+    bundle = build_bundle_from_tables(df_cases, df_labs, log=None)
+    save_bundle(bundle, model)
     monkeypatch.setenv("SURGERY_RISK_MODEL", str(model))
     st.cache_resource.clear()
 
-    first, second, bedside = run_examples(AppTest.from_file(APP, default_timeout=120))
+    first, second, bedside, warnings = run_examples(AppTest.from_file(APP, default_timeout=120))
     assert len(first) == 2 and all(0 <= to_float(v) <= 100 for v in first.values())
     for label in first:                                           # the sicker patient gets a higher risk
         assert to_float(second[label]) > to_float(first[label])
     assert bedside.startswith("Bedside score:") and not bedside.startswith("Bedside score: 0 ")
+    weak = [n for n, t in bundle["test_results"].items() if "clearly better" not in t["verdict"]]
+    assert len(warnings) == len(weak)                             # a warning under each estimate that didn't beat ASA
 
 
 def test_app_builds_model_when_missing(tmp_path, monkeypatch):
@@ -59,7 +63,7 @@ def test_app_builds_model_when_missing(tmp_path, monkeypatch):
     monkeypatch.setenv("VITALDB_DATA_DIR", str(data_dir))
     st.cache_resource.clear()
 
-    first, _, _ = run_examples(AppTest.from_file(APP, default_timeout=300))
+    first, _, _, _ = run_examples(AppTest.from_file(APP, default_timeout=300))
     assert len(first) == 2
     assert model.exists()                                         # saved, so the next start is fast
 
