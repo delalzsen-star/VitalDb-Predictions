@@ -15,6 +15,8 @@ A student research project for the Presidential SI Challenge. Using only what th
 | `app.py` | The Streamlit web app |
 | `vitaldb_risk/` | The project's code, split by job (see below) |
 | `tests/` | Automatic checks on **fake** data with VitalDB's layout (no internet needed) |
+| `results/` | The real results: the run notebook with all outputs, and its charts in `results/figures/` |
+| `surgery_risk_model.joblib` | The trained model the web app uses |
 
 Inside `vitaldb_risk/`:
 
@@ -24,7 +26,7 @@ Inside `vitaldb_risk/`:
 | `features.py` | Leak-free features, the two outcomes, and the original Version 1 table |
 | `models.py` | Logistic regression, random forest, SVM, gradient boosting; patient-grouped cross-validation |
 | `stats.py` | Confidence intervals, the paired AI-vs-ASA test, net benefit, flagging rules |
-| `bedside.py` | The 11-item bedside points score |
+| `bedside.py` | The bedside points score |
 | `evaluate.py` | The experiments (Steps 3–10) |
 | `plots.py` | The result figures |
 | `explore.py` | The exploration plots from the original notebook, cleaned up |
@@ -43,7 +45,7 @@ Lee H-C, Park Y, Yoon SB, Yang SM, Park D, Jung C-W. VitalDB, a high-fidelity mu
 2. **Two outcomes.** In-hospital death (about 1% of patients), and *death or a long hospital stay* (the longest 10% of survivors' stays), which has about 10 times more events and gives steadier results.
 3. **Models vs. ASA.** Four models are compared with the ASA score alone. Every patient is scored by a model that never saw that patient (5-fold cross-validation, grouped by patient).
 4. **Is it really better?** A paired bootstrap of the AUROC difference (AI minus ASA) with a 95% range, plus decision curves that show whether using the model would help.
-5. **Bedside score.** An 11-item points checklist built by the AI from facts every hospital records, for hospitals without data systems. Older age and higher ASA bands never get fewer points than lower ones.
+5. **Bedside score.** A points checklist (11 candidate items) built by the AI from facts every hospital records, for hospitals without data systems. Older age and higher ASA bands never get fewer points than lower ones.
 6. **Borrowing strength (Step 4b).** Deaths are rare, so the AI is also trained on the common outcome (death or long stay) and judged on death alone, the same way the bedside score learns.
 7. **Leak check.** The original Version 1 table is re-tested the same way, to show how much the leaks changed the scores.
 8. **Checks.** Calibration, confusion matrices when every rule flags the same number of patients, permutation importance for both outcomes, fairness by sex, age, emergency surgery and department, and a "new department" test.
@@ -54,6 +56,49 @@ The original notebook (kept in `notebooks/original/`) had three problems, fixed 
 - `icu_days` was an input. It is only known after the outcome, so the model was partly seeing the answer. (The drop list named `los_icu` and `los_postop`, which don't exist in the real table.)
 - Lab averages included labs drawn days after surgery.
 - The same patient could be in both the training and the test data, and the test set held only about 11 deaths.
+
+## Results
+
+From the run in [`results/02_risk_model_results.ipynb`](results/02_risk_model_results.ipynb): 6,388 surgeries on 6,090 patients. 57 patients died in the hospital (0.9%), and 688 of 6,363 died or stayed 13 or more days after surgery (10.8%). Every patient was scored by a model that never saw them.
+
+AUROC (0.5 = coin flip, 1.0 = perfect), with 95% confidence intervals:
+
+| Model | In-hospital death | Death or long stay |
+|---|---|---|
+| ASA score alone (the baseline) | 0.685 (0.602–0.771) | 0.699 (0.678–0.720) |
+| Logistic regression | 0.726 | 0.881 |
+| **Random forest** (best AI) | 0.734 (0.641–0.824) | **0.887 (0.875–0.899)** |
+| SVM | 0.656 | 0.873 |
+| Gradient boosting | 0.679 | 0.886 |
+| Gradient boosting, pre-op data only | 0.714 | 0.868 |
+| **Bedside score** (10-item checklist) | **0.758 (0.677–0.839)** | 0.784 (0.763–0.805) |
+
+**AI vs. ASA (paired test):**
+- **Death or long stay:** the random forest is clearly better than ASA (+0.188; 95% range +0.169 to +0.207).
+- **In-hospital death:** no clear difference (+0.049; 95% range −0.011 to +0.103), because 57 deaths are too few to be sure.
+- **The bedside score** is clearly better than ASA for both outcomes: +0.072 for death (+0.021 to +0.125) and +0.085 for death or long stay (+0.065 to +0.107). It learns from the common outcome, which may be why it ranks deaths better than the AI models trained on deaths alone. Step 4b tests that idea on the AI.
+
+![ROC and decision curves](results/figures/roc_and_decision_curves.png)
+
+**Bedside score.** Add the points for each item that applies: ASA 4 or higher **4**, low albumin (<3.5 g/dL) **3**, emergency surgery **2**, ASA 3 **2**, age 65–74 **1**, age 75 or older **1**, open surgery **1**, anemia (hemoglobin <10 g/dL) **1**, low sodium (<135 mmol/L) **1**, low platelets (<150 ×1000/µL) **1**. Kidney problems got 0 points once the other items were counted.
+
+| Score | Patients | Died in hospital | Died or stayed 13+ days |
+|---|---|---|---|
+| 0 | 1,620 | 0.4% | 2.9% |
+| 1–2 | 3,227 | 0.3% | 5.7% |
+| 3–4 | 799 | 0.9% | 16.1% |
+| 5+ | 742 | 4.5% | 44.9% |
+
+![Bedside score](results/figures/bedside_score.png)
+
+**Other findings**
+- **Catching deaths:** flagging the same 12% of patients as "ASA 3 or higher", the random forest catches 34 of 57 deaths and the bedside score 33; ASA catches 29.
+- **The leaks were real:** with the same model and test, Version 1 scored 0.720 for death (0.707 without `icu_days`) vs. 0.679 for the fixed Version 2.
+- **New departments:** for death or long stay, the AI scored 0.79–0.95 on a department it never saw in training, vs. 0.45–0.71 for ASA.
+- **Low blood pressure during surgery** (tested on 1,500 cases) did not improve the predictions.
+- **The web app's 15-input model:** 0.88 vs. ASA's 0.70 for death or long stay (clearly better), but 0.66 vs. 0.69 for death (no clear difference), so the app warns that its death estimate is rough.
+
+**Where it falls short:** predicting death is weak for planned surgeries (AUROC 0.54, 95% CI 0.41–0.69) and for patients under 65 (0.66), and strong for emergencies (0.83) and patients 65 and older (0.84). For death or long stay, every subgroup scored between 0.80 and 0.99.
 
 ## Running it
 
@@ -79,9 +124,9 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-The app asks for 15 facts about a patient and shows both risks, a risk level, and the bedside score. If `surgery_risk_model.joblib` is missing, or was made with a different scikit-learn version, the app downloads VitalDB and trains its model on first start (about 1–3 minutes), then reuses it.
+The app asks for 15 facts about a patient and shows both risks, a risk level, and the bedside score. It uses the trained `surgery_risk_model.joblib` in this repository. If that file is missing, or was made with a different scikit-learn version, the app downloads VitalDB and trains its model on first start (about 1–3 minutes), then reuses it.
 
-**Putting it online (Streamlit Community Cloud):** sign in at [share.streamlit.io](https://share.streamlit.io) with GitHub, choose **Create app**, pick this repository, branch `main`, main file `app.py`, and deploy. To use the model you trained in Colab instead of a fresh one, upload `surgery_risk_model.joblib` and the `requirements.txt` that Step 11 wrote, together, and pick the Python version Step 11 printed under **Advanced settings** when deploying.
+**Putting it online (Streamlit Community Cloud):** sign in at [share.streamlit.io](https://share.streamlit.io) with GitHub, choose **Create app**, pick this repository, branch `main`, main file `app.py`, choose **Python 3.13** under **Advanced settings** (the version the model was trained with), and deploy. If you retrain, upload the new `surgery_risk_model.joblib` and the `requirements.txt` that Step 11 wrote together, and pick the Python version Step 11 printed.
 
 ## Limitations
 
