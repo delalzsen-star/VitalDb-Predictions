@@ -10,7 +10,7 @@ from .bedside import checklist, cross_validated_probs, derive_points, score_tabl
 from .features import OUT_COMBO, OUT_DEATH, make_X, version1_table
 from .labels import nice
 from .models import AI_MODELS, SEED, cv_risk, make_pipeline
-from .stats import (ci95, compare_auroc, confusion_metrics, flag_summary, summarize, top_n, verdict,
+from .stats import (ci95, compare_auroc, confusion_metrics, flag_summary, risk_level, summarize, top_n, verdict,
                     wilson_ci)
 
 ASA = "ASA score alone"
@@ -245,7 +245,7 @@ def risk_report(caseid, ds, res, B, points, importance, n_factors=6):
     Bm = B.loc[R["mask"]].reset_index(drop=True)
     i = int(np.flatnonzero(data["caseid"].to_numpy() == caseid)[0])
     cut_elevated, cut_high = np.quantile(risk, [0.80, 0.95])
-    tier = "HIGH" if risk[i] >= cut_high else "ELEVATED" if risk[i] >= cut_elevated else "LOW"
+    tier = risk_level(risk[i], cut_elevated, cut_high, y.mean()).upper()
     ticked = [item for item in points.index if points[item] > 0 and Bm[item].iloc[i] == 1]
     n_pts = int(Bm.iloc[i].to_numpy() @ points.to_numpy())
     survivors = X[y == 0]

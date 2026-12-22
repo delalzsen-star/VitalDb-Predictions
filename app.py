@@ -7,6 +7,7 @@ import streamlit as st
 from vitaldb_risk.app_model import MODEL_FILE, build_bundle_from_tables, load_bundle, predict_risks, save_bundle
 from vitaldb_risk.bedside import items_from_inputs, score_group_label
 from vitaldb_risk.data import load_tables
+from vitaldb_risk.stats import risk_level
 
 HERE = Path(__file__).resolve().parent
 MODEL_PATH = Path(os.environ.get("SURGERY_RISK_MODEL", HERE / MODEL_FILE))
@@ -98,7 +99,7 @@ if submitted:
     for box, (name, p) in zip(st.columns(len(risks)), risks.items()):
         base = bundle["base_rate"][name]
         cut_elevated, cut_high = bundle["risk_cutoffs"][name]
-        tier = "High" if p >= cut_high else "Elevated" if p >= cut_elevated else "Low"
+        tier = risk_level(p, cut_elevated, cut_high, base)
         box.metric(bundle["labels"][name], f"{p:.1%}")
         box.caption(f"{tier} risk: {p / base:.1f}x the average patient ({base:.1%})")
         if "clearly better" not in bundle["test_results"][name]["verdict"]:
@@ -124,7 +125,7 @@ with st.expander("About this model"):
                     f"model never saw, vs. {t['asa_auroc']:.2f} for the ASA score alone. {t['verdict']}.")
     st.markdown("- AUROC is the chance the model gives a higher risk to a patient who had the outcome than to "
                 "one who didn't (0.5 = coin flip, 1.0 = perfect).")
-    st.markdown("- **High** risk means among the riskiest 5% of patients in the data; **Elevated** means the "
-                "riskiest 20%.")
+    st.markdown("- **High** risk means among the riskiest 5% of patients in the data and at least twice the "
+                "average risk; **Elevated** means among the riskiest 20% and above the average.")
     st.markdown("- This app uses a simpler 15-input version of the project's model, so its scores differ "
                 "slightly from the full model's. Blank lab values are allowed. Adults only.")

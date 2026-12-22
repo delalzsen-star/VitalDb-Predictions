@@ -82,3 +82,18 @@ def confusion_metrics(y, flagged):
     return {"Accuracy": (tp + tn) / len(y), "Sensitivity (deaths caught)": tp / max(tp + fn, 1),
             "Specificity": tn / max(tn + fp, 1), "Precision": tp / max(tp + fp, 1),
             "F1": 2 * tp / max(2 * tp + fp + fn, 1), "TP": tp, "FP": fp, "FN": fn, "TN": tn}
+
+
+def risk_level(p, cut_elevated, cut_high, average):
+    """'High', 'Elevated' or 'Low'.
+
+    High = among the riskiest 5% of patients AND at least twice the average risk.
+    Elevated = among the riskiest 20% AND above the average risk.
+    The second condition matters for rare outcomes such as death, where most patients get a risk near zero,
+    so even the riskiest 5% can start below the average.
+    """
+    if p >= max(cut_high, 2 * average):
+        return "High"
+    if p >= max(cut_elevated, average):
+        return "Elevated"
+    return "Low"

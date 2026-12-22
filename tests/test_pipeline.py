@@ -97,3 +97,15 @@ def test_train_script_quick(tmp_path):
     borrowed = pd.read_csv(out / "train_on_combined_outcome.csv")
     assert list(borrowed["Model"]) == ["Gradient boosting, trained on death or long stay"]
     assert borrowed["AUROC"].between(0, 1).all()
+
+
+def test_risk_level_never_calls_a_below_average_patient_high():
+    from vitaldb_risk.stats import risk_level
+    # Rare outcome: the 80th and 95th percentiles sit below the average risk (as for death in the real run)
+    assert risk_level(0.002, cut_elevated=0.0009, cut_high=0.0055, average=0.0089) == "Low"
+    assert risk_level(0.010, cut_elevated=0.0009, cut_high=0.0055, average=0.0089) == "Elevated"
+    assert risk_level(0.020, cut_elevated=0.0009, cut_high=0.0055, average=0.0089) == "High"
+    # Common outcome: the percentiles decide
+    assert risk_level(0.12, cut_elevated=0.14, cut_high=0.53, average=0.108) == "Low"
+    assert risk_level(0.50, cut_elevated=0.14, cut_high=0.53, average=0.108) == "Elevated"
+    assert risk_level(0.60, cut_elevated=0.14, cut_high=0.53, average=0.108) == "High"
