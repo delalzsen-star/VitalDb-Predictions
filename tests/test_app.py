@@ -14,9 +14,21 @@ from vitaldb_risk.app_model import build_bundle_from_tables, save_bundle  # noqa
 APP = str(Path(__file__).resolve().parents[1] / "app.py")
 
 
-def run_examples(at):
+RESEARCH = "A student, teacher, judge or researcher exploring this project"
+PATIENT = "A patient, or someone in a patient's family"
+
+
+def start(at, who=RESEARCH):
     at.run()
     assert not at.exception, at.exception
+    assert not at.button                                          # nothing to fill in until the user says who they are
+    at.radio[0].set_value(who).run()
+    assert not at.exception, at.exception
+    return at
+
+
+def run_examples(at):
+    start(at)
     at.button[0].click().run()                                    # the default patient, labs blank
     assert not at.exception, at.exception
     first = {m.label: m.value for m in at.metric}
@@ -97,7 +109,7 @@ def test_weak_outcome_shows_group_rates_not_a_personal_estimate(tmp_path, monkey
     monkeypatch.setenv("SURGERY_RISK_MODEL", str(model))
     st.cache_resource.clear()
 
-    at = AppTest.from_file(APP, default_timeout=120).run()
+    at = start(AppTest.from_file(APP, default_timeout=120))
     at.button[0].click().run()                                    # default patient, all labs blank
     assert not at.exception, at.exception
     assert [m.label for m in at.metric] == [f"Death or {bundle['long_stay_days']}+ days in hospital after surgery"]
@@ -108,3 +120,46 @@ def test_weak_outcome_shows_group_rates_not_a_personal_estimate(tmp_path, monkey
     assert "score of 0 to 2" in group or "score of 3 to 4" in group or "score of 5+" in group
     blank = [c for c in captions if c.startswith("⚠️")]
     assert blank and "5 lab results left blank" in blank[0]       # blank labs are flagged, not silently normal
+
+
+def saved_model(tmp_path, monkeypatch):
+    df_cases, df_labs, _ = make_fake_tables(N=1500)
+    bundle = build_bundle_from_tables(df_cases, df_labs, log=None)
+    model = tmp_path / "surgery_risk_model.joblib"
+    save_bundle(bundle, model)
+    monkeypatch.setenv("SURGERY_RISK_MODEL", str(model))
+    st.cache_resource.clear()
+    return bundle
+
+
+def test_patients_are_pointed_to_their_care_team(tmp_path, monkeypatch):
+    saved_model(tmp_path, monkeypatch)
+    at = start(AppTest.from_file(APP, default_timeout=120), who=PATIENT)
+    assert not at.button and not at.number_input                  # no form for patients or their families
+    assert at.info and "care team" in at.info[0].value
+    assert any(e.label == "About this model" for e in at.expander)
+
+
+def test_example_patients_fill_the_form(tmp_path, monkeypatch):
+    from vitaldb_risk.bedside import items_from_inputs
+    bundle = saved_model(tmp_path, monkeypatch)
+    at = start(AppTest.from_file(APP, default_timeout=120))
+
+    def run(example):
+        next(s for s in at.selectbox if s.label == "Start from").select(example).run()
+        assert not at.exception, at.exception
+        at.button[0].click().run()
+        assert not at.exception, at.exception
+        values = {n.label: n.value for n in at.number_input}
+        bedside = [s.value for s in at.subheader if s.value.startswith("Bedside")][0]
+        return values, {m.label: to_float(m.value) for m in at.metric}, bedside
+
+    low_inputs, low, _ = run("Made-up example: lower risk (planned keyhole surgery)")
+    high_inputs, high, bedside = run("Made-up example: higher risk (emergency open surgery)")
+    assert low_inputs["Age (years)"] == 45 and high_inputs["Age (years)"] == 78
+    assert high_inputs["Albumin (g/dL)"] == 2.8                   # every lab is filled in, so no blank-lab warning
+    items = items_from_inputs(78, 4, True, "Open", alb=2.8, hb=9.2, cr=1.6, na=132.0, plt=120.0)
+    expected = sum(bundle["points"].get(k, 0) for k, on in items.items() if on)
+    assert bedside.startswith(f"Bedside score: {expected} point")
+    for name in low:                                              # the AI model ranks the sicker example higher
+        assert high[name] > low[name]
