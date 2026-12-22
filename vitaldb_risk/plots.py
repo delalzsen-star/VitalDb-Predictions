@@ -111,14 +111,14 @@ def confusion_matrices(y, flag_sets, n_flagged):
     return fig
 
 
-def importance_chart(importance, model_name, n=15):
+def importance_chart(importance, model_name, outcome=OUT_DEATH, n=15):
     top = importance.head(n).iloc[::-1]
-    fig, ax = plt.subplots(figsize=(6.5, 5))
+    fig, ax = plt.subplots(figsize=(7, 5))
     ax.barh([nice(c) for c in top.index], top["mean_auroc_drop"], xerr=top["sd_across_folds"],
             color="#0072B2", ecolor="#555555", capsize=2)
     ax.axvline(0, color="black", lw=0.8)
-    ax.set(xlabel="Drop in AUROC when the feature is shuffled (mean ± SD over 5 folds)",
-           title=f"Top {n} features the {model_name} model relies on (death)")
+    ax.set(xlabel="Drop in AUROC when shuffled (mean ± SD, 5 folds)",
+           title=f"Top {n} features the {model_name} model relies on ({outcome.lower()})")
     fig.tight_layout()
     return fig
 

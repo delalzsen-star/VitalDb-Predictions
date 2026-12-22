@@ -24,7 +24,7 @@ import sklearn  # noqa: E402
 from vitaldb_risk import evaluate, plots  # noqa: E402
 from vitaldb_risk.app_model import MODEL_FILE, build_app_bundle, save_bundle  # noqa: E402
 from vitaldb_risk.data import load_tables  # noqa: E402
-from vitaldb_risk.features import OUT_DEATH, build_dataset, summary_lines  # noqa: E402
+from vitaldb_risk.features import OUT_COMBO, OUT_DEATH, build_dataset, summary_lines  # noqa: E402
 from vitaldb_risk.models import AI_MODELS  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent
@@ -80,6 +80,11 @@ def main(argv=None):
     save_fig(plots.bedside_score_chart(by_score), "bedside_score")
     print(card.to_string())
 
+    step("Step 4b: train on death or long stay, judge on death")
+    borrowed = evaluate.borrow_strength(ds, res, [m for m in ("Random forest", "Gradient boosting") if m in models])
+    save_table(borrowed, "train_on_combined_outcome")
+    print(borrowed.to_string(index=False))
+
     step("Step 5: leak check (Version 1 vs. Version 2)")
     leaks = evaluate.leakage_check(df_cases, df_labs, ds, res)
     save_table(leaks, "leakage_check")
@@ -100,9 +105,13 @@ def main(argv=None):
     print(flags.to_string(index=False))
 
     step("Step 8: permutation importance")
-    importance, imp_model = evaluate.feature_importance(ds, res)
+    importance, imp_model = evaluate.feature_importance(ds, res, OUT_DEATH)
     save_table(importance, "feature_importance", index=True)
-    save_fig(plots.importance_chart(importance, imp_model), "feature_importance")
+    save_fig(plots.importance_chart(importance, imp_model, OUT_DEATH), "feature_importance")
+    importance_combo, imp_model_combo = evaluate.feature_importance(ds, res, OUT_COMBO)
+    save_table(importance_combo, "feature_importance_death_or_long_stay", index=True)
+    save_fig(plots.importance_chart(importance_combo, imp_model_combo, OUT_COMBO),
+             "feature_importance_death_or_long_stay")
 
     step("Step 9: fairness and the new-department test")
     fairness = evaluate.fairness_table(ds, res)

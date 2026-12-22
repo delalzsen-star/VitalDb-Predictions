@@ -43,9 +43,10 @@ Lee H-C, Park Y, Yoon SB, Yang SM, Park D, Jung C-W. VitalDB, a high-fidelity mu
 2. **Two outcomes.** In-hospital death (about 1% of patients), and *death or a long hospital stay* (the longest 10% of survivors' stays), which has about 10 times more events and gives steadier results.
 3. **Models vs. ASA.** Four models are compared with the ASA score alone. Every patient is scored by a model that never saw that patient (5-fold cross-validation, grouped by patient).
 4. **Is it really better?** A paired bootstrap of the AUROC difference (AI minus ASA) with a 95% range, plus decision curves that show whether using the model would help.
-5. **Bedside score.** An 11-item points checklist built by the AI from facts every hospital records, for hospitals without data systems.
-6. **Leak check.** The original Version 1 table is re-tested the same way, to show how much the leaks changed the scores.
-7. **Checks.** Calibration, confusion matrices when every rule flags the same number of patients, permutation importance, fairness by sex, age, emergency surgery and department, and a "new department" test.
+5. **Bedside score.** An 11-item points checklist built by the AI from facts every hospital records, for hospitals without data systems. Older age and higher ASA bands never get fewer points than lower ones.
+6. **Borrowing strength (Step 4b).** Deaths are rare, so the AI is also trained on the common outcome (death or long stay) and judged on death alone, the same way the bedside score learns.
+7. **Leak check.** The original Version 1 table is re-tested the same way, to show how much the leaks changed the scores.
+8. **Checks.** Calibration, confusion matrices when every rule flags the same number of patients, permutation importance for both outcomes, fairness by sex, age, emergency surgery and department, and a "new department" test.
 
 ### What changed from Version 1
 

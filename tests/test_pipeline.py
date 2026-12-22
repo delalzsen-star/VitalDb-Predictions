@@ -4,7 +4,7 @@ import pandas as pd
 import pytest
 
 from synthetic import fake_load_case_factory, make_fake_tables, write_fake_tables
-from vitaldb_risk.bedside import ITEM_NAMES, checklist, items_from_inputs
+from vitaldb_risk.bedside import ITEM_NAMES, NESTED_BANDS, checklist, derive_points, items_from_inputs
 from vitaldb_risk.blood_pressure import blood_pressure_test, download_bp
 from vitaldb_risk.features import NEVER_USE, OUT_COMBO, OUT_DEATH, build_dataset, version1_table
 
@@ -52,6 +52,17 @@ def test_checklist_matches_app_inputs(ds):
     assert [int(v) for v in from_app.values()] == B.iloc[i].tolist()
 
 
+def test_higher_bands_never_get_fewer_points(ds):
+    B = checklist(ds.data)
+    # Make the older band look protective, as can happen when older patients also tick other items
+    y = ds.outcomes[OUT_COMBO].copy()
+    old = (B["Age 75 or older"] == 1).to_numpy()
+    y[old & ~np.isnan(y)] = 0
+    points = derive_points(B, y)
+    for lower, higher in NESTED_BANDS:
+        assert points[higher] >= points[lower] >= 0
+
+
 def test_blood_pressure_step(tables, ds, tmp_path):
     _, _, df_trks = tables
     bp = download_bp(ds.data["caseid"], df_trks, cache=str(tmp_path / "bp.csv"), max_cases=1000,
@@ -71,13 +82,18 @@ def test_train_script_quick(tmp_path):
     train.main(["--data-dir", str(data_dir), "--out", str(out), "--quick", "--app-model-path", str(model)])
 
     for name in ["model_results", "ai_vs_asa_verdict", "bedside_score_card", "leakage_check",
+                 "train_on_combined_outcome", "feature_importance_death_or_long_stay",
                  "flagging_rules", "confusion_matrix_metrics", "feature_importance", "fairness_by_subgroup",
                  "new_department_test", "calibration_by_risk_group"]:
         assert (out / f"{name}.csv").exists(), name
     for name in ["bedside_score", "roc_and_decision_curves", "calibration_by_risk_group", "confusion_matrices",
-                 "feature_importance", "fairness_by_subgroup"]:
+                 "feature_importance", "feature_importance_death_or_long_stay", "fairness_by_subgroup"]:
         assert (out / "figures" / f"{name}.png").exists(), name
     assert model.exists() and (model.parent / "requirements.txt").exists()
 
     leaks = pd.read_csv(out / "leakage_check.csv")
     assert leaks["AUROC"].iloc[0] > leaks["AUROC"].iloc[-1]   # the leaky version looks (falsely) better
+
+    borrowed = pd.read_csv(out / "train_on_combined_outcome.csv")
+    assert list(borrowed["Model"]) == ["Gradient boosting, trained on death or long stay"]
+    assert borrowed["AUROC"].between(0, 1).all()
