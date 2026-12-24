@@ -43,7 +43,7 @@ VitalDB data are licensed under [CC BY 4.0](https://creativecommons.org/licenses
 
 ## Use of AI tools
 
-Parts of this code, its tests, the web app and the project report were written with help from Claude (Anthropic), a generative AI assistant. Commits made with its help are labelled "Claude" or "Co-authored-by: Claude" in the history. All results come from running this code on VitalDB in Google Colab.
+Parts of this code, its tests, the web app and the project report were written with help from Claude (Anthropic), a generative AI assistant. Commits made with its help are labelled "Claude" or "Co-authored-by: Claude" in the history. All results come from running this code on VitalDB in Google Colab, except Step 4c, which Claude ran from this code at my request with the same package versions (`requirements.txt`); its table is in `results/simple_score_comparison.csv`.
 
 ## How the analysis works
 
@@ -84,6 +84,7 @@ AUROC (0.5 = coin flip, 1.0 = perfect), with 95% confidence intervals:
 - **Death or long stay:** the random forest is clearly better than ASA (+0.188; 95% range +0.169 to +0.207).
 - **In-hospital death:** no clear difference (+0.049; 95% range −0.011 to +0.103), because 57 deaths are too few to be sure.
 - **The bedside score** is clearly better than ASA for both outcomes: +0.072 for death (+0.021 to +0.125) and +0.085 for death or long stay (+0.065 to +0.107). It learns from the common outcome, which may be why its AUROC for death was higher than the AI models trained on deaths alone; that edge has not yet been tested head to head. Step 4b tests the idea on the AI.
+- **A fairer comparator (Step 4c):** a simple score of ASA, age and emergency surgery beats ASA alone (0.729 vs 0.685 for death; 0.717 vs 0.699 for death or long stay). For death or long stay, the random forest (+0.170; +0.151 to +0.189) and the bedside score (+0.068; +0.049 to +0.086) are still clearly better than it. For death alone, no method is clearly better than the simple score, including Step 4b's gradient boosting (+0.048; −0.004 to +0.104).
 
 ![ROC and decision curves](results/figures/roc_and_decision_curves.png)
 

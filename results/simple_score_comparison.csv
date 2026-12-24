@@ -1,0 +1,9 @@
+Outcome,Method,AUROC,Compared with,Difference (95% range),Verdict
+In-hospital death,Simple score (ASA + age + emergency),0.729,ASA score alone,+0.044 (+0.000 to +0.088),The simple score is clearly better than ASA
+In-hospital death,Random forest,0.734,Simple score,+0.005 (-0.049 to +0.058),No clear difference (95% range includes 0)
+In-hospital death,Bedside score,0.758,Simple score,+0.029 (-0.014 to +0.069),No clear difference (95% range includes 0)
+In-hospital death,"Random forest, trained on death or long stay (Step 4b)",0.77,Simple score,+0.041 (-0.015 to +0.100),No clear difference (95% range includes 0)
+In-hospital death,"Gradient boosting, trained on death or long stay (Step 4b)",0.776,Simple score,+0.048 (-0.004 to +0.104),No clear difference (95% range includes 0)
+Death or long stay,Simple score (ASA + age + emergency),0.717,ASA score alone,+0.018 (+0.006 to +0.030),The simple score is clearly better than ASA
+Death or long stay,Random forest,0.887,Simple score,+0.170 (+0.151 to +0.189),This method is clearly better than the simple score
+Death or long stay,Bedside score,0.784,Simple score,+0.068 (+0.049 to +0.086),This method is clearly better than the simple score
