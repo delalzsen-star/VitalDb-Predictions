@@ -51,7 +51,7 @@ Parts of this code, its tests, the web app and the project report were written w
 2. **Two outcomes.** In-hospital death (about 1% of patients), and *death or a long hospital stay* (the longest 10% of survivors' stays), which has about 10 times more events and gives steadier results.
 3. **Models vs. ASA.** Four models are compared with the ASA score alone. Every patient is scored by a model that never saw that patient (5-fold cross-validation, grouped by patient).
 4. **Is it really better?** A paired bootstrap of the AUROC difference (AI minus ASA) with a 95% range, plus decision curves that show whether using the model would help.
-5. **Bedside score.** A points checklist (11 candidate items) built by the AI from facts every hospital records, for hospitals without data systems. Older age and higher ASA bands never get fewer points than lower ones.
+5. **Bedside score.** A points checklist (11 candidate items) built by the AI from facts every hospital records. It shows why a patient was flagged, but it needs the AI to build it and to check and update it for each hospital. Older age and higher ASA bands never get fewer points than lower ones.
 6. **Borrowing strength (Step 4b).** Deaths are rare, so the AI is also trained on the common outcome (death or long stay) and judged on death alone, the same way the bedside score learns.
 7. **A fairer comparator (Step 4c).** ASA alone is a low bar, so the AI and the bedside score are also compared with a simple score built from ASA, age and emergency surgery, the facts a doctor already has.
 8. **Leak check.** The original Version 1 table is re-tested the same way, to show how much the leaks changed the scores.
