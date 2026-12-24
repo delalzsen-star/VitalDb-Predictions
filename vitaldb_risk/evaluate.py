@@ -159,6 +159,41 @@ def borrow_strength(ds, res, models=("Random forest", "Gradient boosting"), n_sp
     return pd.DataFrame(rows)
 
 
+SIMPLE = "Simple score (ASA + age + emergency)"
+
+
+def simple_score_comparison(ds, res, n_boot=1000):
+    """Step 4c: a fairer comparator than ASA alone, judged with the same folds and the same paired test.
+
+    The simple score is a logistic regression on three facts every hospital records (ASA, age and whether
+    the operation is an emergency), much like published simple scores such as SORT. Each available method is
+    compared with it, so the table shows how much the AI and the bedside score add beyond a simple score.
+    Run after Steps 3 and 4 (and 4b, if its models should be included).
+    """
+    X_simple = make_X(ds.data, ["asa", "age", "emop"])
+    rows = []
+    for name, R in res.items():
+        y, m = R["y"], R["mask"]
+        simple, _ = cv_risk(X_simple.loc[m], y, ds.groups[m], "Logistic regression")
+        R["risks"][SIMPLE] = simple
+        d, lo, hi = compare_auroc(y, simple, R["risks"][ASA], n_boot=n_boot)
+        rows.append({"Outcome": name, "Method": SIMPLE, "AUROC": round(roc_auc_score(y, simple), 3),
+                     "Compared with": ASA, "Difference (95% range)": f"{d:+.3f} ({lo:+.3f} to {hi:+.3f})",
+                     "Verdict": verdict(lo, hi, "The simple score", "ASA")})
+        methods = {R["best"]: R["risks"][R["best"]]}
+        if BEDSIDE in R["risks"]:
+            methods[BEDSIDE] = R["risks"][BEDSIDE]
+        if name == OUT_DEATH:
+            for model_name, risk in R.get("borrowed", {}).items():
+                methods[f"{model_name}, trained on death or long stay (Step 4b)"] = risk
+        for label, risk in methods.items():
+            d, lo, hi = compare_auroc(y, risk, simple, n_boot=n_boot)
+            rows.append({"Outcome": name, "Method": label, "AUROC": round(roc_auc_score(y, risk), 3),
+                         "Compared with": "Simple score", "Difference (95% range)": f"{d:+.3f} ({lo:+.3f} to {hi:+.3f})",
+                         "Verdict": verdict(lo, hi, "This method", "the simple score")})
+    return pd.DataFrame(rows)
+
+
 def feature_importance(ds, res, outcome=OUT_DEATH, n_repeats=3):
     """Step 8: how much the AUROC drops when each feature is shuffled in held-out patients.
 

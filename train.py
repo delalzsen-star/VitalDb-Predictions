@@ -85,6 +85,11 @@ def main(argv=None):
     save_table(borrowed, "train_on_combined_outcome")
     print(borrowed.to_string(index=False))
 
+    step("Step 4c: a fairer comparator (ASA + age + emergency)")
+    simple = evaluate.simple_score_comparison(ds, res)
+    save_table(simple, "simple_score_comparison")
+    print(simple.to_string(index=False))
+
     step("Step 5: leak check (Version 1 vs. Version 2)")
     leaks = evaluate.leakage_check(df_cases, df_labs, ds, res)
     save_table(leaks, "leakage_check")

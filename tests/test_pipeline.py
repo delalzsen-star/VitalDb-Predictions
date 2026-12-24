@@ -98,6 +98,12 @@ def test_train_script_quick(tmp_path):
     assert list(borrowed["Model"]) == ["Gradient boosting, trained on death or long stay"]
     assert borrowed["AUROC"].between(0, 1).all()
 
+    simple = pd.read_csv(out / "simple_score_comparison.csv")
+    assert simple["Method"].str.startswith("Simple score").sum() == 2          # one per outcome, vs ASA
+    assert (simple["Compared with"] == "Simple score").sum() >= 4             # best AI and bedside, both outcomes
+    assert simple["Method"].str.contains("Step 4b").any()                     # the borrowed model, for death
+    assert simple["AUROC"].between(0, 1).all()
+
 
 def test_risk_level_never_calls_a_below_average_patient_high():
     from vitaldb_risk.stats import risk_level
