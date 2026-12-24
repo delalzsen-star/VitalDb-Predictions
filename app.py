@@ -5,7 +5,7 @@ from pathlib import Path
 import streamlit as st
 
 from vitaldb_risk.app_model import MODEL_FILE, build_bundle_from_tables, load_bundle, predict_risks, save_bundle
-from vitaldb_risk.bedside import ITEM_NAMES, items_from_inputs, score_group_label
+from vitaldb_risk.bedside import items_from_inputs, score_group_label
 from vitaldb_risk.data import load_tables
 from vitaldb_risk.stats import risk_level
 
@@ -49,7 +49,6 @@ except Exception as err:                                  # e.g. VitalDB can't b
 
 # Outcomes whose AI model did not clearly beat ASA in testing get no personal estimate
 weak_outcomes = [name for name, t in bundle["test_results"].items() if "clearly better" not in t["verdict"]]
-LAB_ITEMS = ITEM_NAMES[6:11]          # albumin, hemoglobin, creatinine, sodium, platelets (same order as the form)
 
 
 def label(name):
@@ -89,7 +88,7 @@ def show_about():
         st.markdown("- **High** risk means among the riskiest 5% of patients in the data and at least twice the "
                     "average risk; **Elevated** means among the riskiest 20% and above the average.")
         st.markdown("- This app uses a simpler 15-input version of the project's model, so its scores differ "
-                    "slightly from the full model's. Blank lab values are allowed. Adults only.")
+                    "slightly from the full model's. All five lab results are required. Adults only.")
 
 
 # Made-up example patients (not real people), so nobody needs to type in a real person's details
@@ -154,7 +153,7 @@ with st.form("patient"):
                             key=f"appr{ex}")
     emergency = c2.checkbox("Emergency surgery", value=v["emergency"], key=f"emop{ex}")
 
-    st.markdown("**Pre-op lab results** (leave blank if unknown)")
+    st.markdown("**Pre-op lab results** (all five are needed)")
     c3, c4 = st.columns(2)
     alb = c3.number_input("Albumin (g/dL)", min_value=0.5, max_value=7.0, value=v["alb"], step=0.1, key=f"alb{ex}")
     hb = c4.number_input("Hemoglobin (g/dL)", min_value=2.0, max_value=25.0, value=v["hb"], step=0.1, key=f"hb{ex}")
@@ -172,6 +171,12 @@ with st.form("patient"):
 
     submitted = st.form_submit_button("Estimate risk", type="primary")
 
+if submitted and None in (alb, hb, cr, na, plt_count):
+    st.warning("Please enter all five lab results, or start from one of the made-up example patients. A blank "
+               "result would have to be treated as normal, which could make the risk look too low.")
+    show_about()
+    st.stop()
+
 if submitted:
     inputs = {"age": age, "sex": sex, "bmi": weight / (height / 100) ** 2, "asa": asa, "emop": int(emergency),
               "department": department, "approach": approach, "preop_alb": alb, "preop_hb": hb,
@@ -184,8 +189,6 @@ if submitted:
     items = items_from_inputs(age, asa, emergency, approach, alb=alb, hb=hb, cr=cr, na=na, plt=plt_count)
     ticked = {k: bundle["points"].get(k, 0) for k, on in items.items() if on and bundle["points"].get(k, 0) > 0}
     total = sum(ticked.values())
-    blank = [item for item, value in zip(LAB_ITEMS, (alb, hb, cr, na, plt_count)) if value is None]
-    max_total = total + sum(bundle["points"].get(item, 0) for item in blank)
     group, group_label = score_group(total)
 
     st.subheader("Estimated risk")
@@ -199,14 +202,9 @@ if submitted:
     for name in weak_outcomes:
         st.caption(f"No personal estimate for {label(name).lower()}: in testing, the AI model was no "
                    "better than the ASA score. See what happened to similar past patients below.")
-    if blank:
-        st.caption(f"⚠️ {len(blank)} lab result{'' if len(blank) == 1 else 's'} left blank "
-                   f"{'is' if len(blank) == 1 else 'are'} treated as normal, which can make these numbers too low.")
 
     st.subheader(f"Bedside score: {total} point{'' if total == 1 else 's'}")
     st.write(", ".join(f"{k} (+{v})" for k, v in ticked.items()) if ticked else "No checklist items apply.")
-    if max_total > total:
-        st.caption(f"If the blank lab results were abnormal, the score could be up to {max_total} points.")
     if group:
         st.caption(f"Past patients with a score of {group_label} (a group average, not a personal estimate): "
                    f"{group['death_rate']:.1%} of {group['patients']:,} died in the hospital, and "

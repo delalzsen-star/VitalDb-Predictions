@@ -27,9 +27,21 @@ def start(at, who=RESEARCH):
     return at
 
 
+NORMAL_LABS = {"Albumin (g/dL)": 4.0, "Hemoglobin (g/dL)": 13.0, "Creatinine (mg/dL)": 0.9,
+               "Sodium (mmol/L)": 140.0, "Platelets (x1000 per µL)": 250.0}
+
+
+def fill_labs(at, labs=NORMAL_LABS):
+    inputs = {n.label: n for n in at.number_input}
+    for name, value in labs.items():
+        inputs[name].set_value(value)
+    return at
+
+
 def run_examples(at):
     start(at)
-    at.button[0].click().run()                                    # the default patient, labs blank
+    fill_labs(at)
+    at.button[0].click().run()                                    # the default patient, normal labs
     assert not at.exception, at.exception
     first = {m.label: m.value for m in at.metric}
 
@@ -109,8 +121,8 @@ def test_weak_outcome_shows_group_rates_not_a_personal_estimate(tmp_path, monkey
     monkeypatch.setenv("SURGERY_RISK_MODEL", str(model))
     st.cache_resource.clear()
 
-    at = start(AppTest.from_file(APP, default_timeout=120))
-    at.button[0].click().run()                                    # default patient, all labs blank
+    at = fill_labs(start(AppTest.from_file(APP, default_timeout=120)))
+    at.button[0].click().run()                                    # default patient, normal labs
     assert not at.exception, at.exception
     assert [m.label for m in at.metric] == [f"Death or {bundle['long_stay_days']}+ days in hospital after surgery"]
     captions = [c.value for c in at.caption]
@@ -118,8 +130,6 @@ def test_weak_outcome_shows_group_rates_not_a_personal_estimate(tmp_path, monkey
     group = [c for c in captions if c.startswith("Past patients with a score of")][0]
     assert "died in the hospital" in group and "after surgery" in group
     assert "score of 0 to 2" in group or "score of 3 to 4" in group or "score of 5+" in group
-    blank = [c for c in captions if c.startswith("⚠️")]
-    assert blank and "5 lab results left blank" in blank[0]       # blank labs are flagged, not silently normal
 
 
 def saved_model(tmp_path, monkeypatch):
@@ -163,3 +173,25 @@ def test_example_patients_fill_the_form(tmp_path, monkeypatch):
     assert bedside.startswith(f"Bedside score: {expected} point")
     for name in low:                                              # the AI model ranks the sicker example higher
         assert high[name] > low[name]
+
+
+def test_blank_labs_are_required_not_treated_as_normal(tmp_path, monkeypatch):
+    saved_model(tmp_path, monkeypatch)
+    at = start(AppTest.from_file(APP, default_timeout=120))
+
+    def asks_for_labs():
+        return any("all five lab results" in w.value for w in at.warning)
+
+    def bedside_shown():
+        return any(s.value.startswith("Bedside") for s in at.subheader)
+
+    at.button[0].click().run()                                    # the default patient leaves the labs blank
+    assert not at.exception, at.exception
+    assert asks_for_labs() and not at.metric and not bedside_shown()
+    fill_labs(at, dict(list(NORMAL_LABS.items())[:4]))            # four of five is still not enough
+    at.button[0].click().run()
+    assert asks_for_labs() and not bedside_shown()
+    fill_labs(at)
+    at.button[0].click().run()
+    assert not at.exception, at.exception
+    assert not asks_for_labs() and bedside_shown()

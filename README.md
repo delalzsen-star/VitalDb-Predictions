@@ -53,8 +53,9 @@ Parts of this code, its tests, the web app and the project report were written w
 4. **Is it really better?** A paired bootstrap of the AUROC difference (AI minus ASA) with a 95% range, plus decision curves that show whether using the model would help.
 5. **Bedside score.** A points checklist (11 candidate items) built by the AI from facts every hospital records, for hospitals without data systems. Older age and higher ASA bands never get fewer points than lower ones.
 6. **Borrowing strength (Step 4b).** Deaths are rare, so the AI is also trained on the common outcome (death or long stay) and judged on death alone, the same way the bedside score learns.
-7. **Leak check.** The original Version 1 table is re-tested the same way, to show how much the leaks changed the scores.
-8. **Checks.** Calibration, confusion matrices when every rule flags the same number of patients, permutation importance for both outcomes, fairness by sex, age, emergency surgery and department, and a "new department" test.
+7. **A fairer comparator (Step 4c).** ASA alone is a low bar, so the AI and the bedside score are also compared with a simple score built from ASA, age and emergency surgery, the facts a doctor already has.
+8. **Leak check.** The original Version 1 table is re-tested the same way, to show how much the leaks changed the scores.
+9. **Checks.** Calibration, confusion matrices when every rule flags the same number of patients, permutation importance for both outcomes, fairness by sex, age, emergency surgery and department, and a "new department" test.
 
 ### What changed from Version 1
 
@@ -130,7 +131,7 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-The app first asks who is using it: patients and families are pointed to their care team instead of a form. Others can start from one of two made-up example patients or enter their own values. The app asks for 15 facts about a patient. It gives a personal AI estimate of death or 13+ days in hospital after surgery, with a risk level, and the bedside score. For death it shows what happened to past patients with the same bedside score, because the app's AI model for death didn't beat ASA in testing. Lab results left blank are counted as normal, and the app says so and shows the highest score they could add. It uses the trained `surgery_risk_model.joblib` in this repository. If that file is missing, or was made with a different scikit-learn version, the app downloads VitalDB and trains its model on first start (about 1–3 minutes), then reuses it.
+The app first asks who is using it: patients and families are pointed to their care team instead of a form. Others can start from one of two made-up example patients or enter their own values. The app asks for 15 facts about a patient. It gives a personal AI estimate of death or 13+ days in hospital after surgery, with a risk level, and the bedside score. For death it shows what happened to past patients with the same bedside score, because the app's AI model for death didn't beat ASA in testing. All five lab results must be filled in before the app gives an answer, so a missing result is never quietly counted as normal. It uses the trained `surgery_risk_model.joblib` in this repository. If that file is missing, or was made with a different scikit-learn version, the app downloads VitalDB and trains its model on first start (about 1–3 minutes), then reuses it.
 
 **Putting it online (Streamlit Community Cloud):** sign in at [share.streamlit.io](https://share.streamlit.io) with GitHub, choose **Create app**, pick this repository, branch `main`, main file `app.py`, choose **Python 3.13** under **Advanced settings** (the version the model was trained with), and deploy. If you retrain, upload the new `surgery_risk_model.joblib` and the `requirements.txt` that Step 11 wrote together, and pick the Python version Step 11 printed.
 
